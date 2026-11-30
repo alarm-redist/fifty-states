@@ -1,6 +1,6 @@
 ###############################################################################
 # Simulate plans for `HI_cd_2000`
-# © ALARM Project, July 2025
+# © ALARM Project, September 2026
 ###############################################################################
 
 # Run the simulation -----
@@ -8,51 +8,111 @@ cli_process_start("Running simulations for {.pkg HI_cd_2000}")
 
 set.seed(2000)
 
-plans_honolulu <- redist_smc(
-  map_honolulu,
-  nsims = 2e3, runs = 5,
-  n_steps = 1,
-  counties = county
+# Simulation settings
+target_per_chain <- 2500L
+runs <- 2L
+nsims <- 30000L
+
+plans_raw <- redist_smc(
+    map_honolulu,
+    nsims = nsims, runs = runs,
+    n_steps = 1,
+    counties = dplyr::coalesce(as.character(muni), as.character(county)),
+    ncores = 1
 )
-plan_mat <- get_plans_matrix(plans_honolulu)[, -1]
-wts      <- get_plans_weights(plans_honolulu)[-1]
+
 cli_process_done()
 
-keep_idx <- unlist(lapply(
-  0:4,
-  function(i) (i*2000 + 1):(i*2000 + 1000) + 1
-))
+# Select draws: partial Honolulu draws are all eligible
+cli_process_start("HI_cd_2000: filter draws")
 
-plan_mat_thin <- plan_mat[, keep_idx, drop = FALSE]
-wts_thin      <- wts     [       keep_idx ]
+mat_all <- get_plans_matrix(plans_raw)
+w_all <- get_plans_weights(plans_raw)
 
-n_units  <- nrow(map)
-full_mat_thin <- matrix(2L, n_units, ncol = ncol(plan_mat_thin))
-hono_idx      <- map$GEOID %in% map_honolulu$GEOID
-full_mat_thin[hono_idx, ] <- plan_mat_thin
+stopifnot(
+    ncol(mat_all) == nsims*runs + 1L,
+    identical(colnames(mat_all)[1], "cd_2000"),
+    length(w_all) == ncol(mat_all)
+)
+
+mat_sim <- mat_all[, -1, drop = FALSE]
+w_sim <- w_all[-1]
+
+keep <- rep(TRUE, ncol(mat_sim))
+
+mat_keep <- mat_sim[, keep, drop = FALSE]
+w_keep <- w_sim[keep]
+
+cli_alert_info("Kept {ncol(mat_keep)} / {ncol(mat_sim)}")
+
+chain_all  <- rep(seq_len(runs), each = nsims)
+chain_keep <- chain_all[keep]
+
+# take first `target_per_chain` kept per chain
+pick <- unlist(lapply(seq_len(runs), function(ch) {
+    idx <- which(chain_keep == ch)
+    if (length(idx) < target_per_chain) cli_abort("need more draws (chain {ch})")
+    idx[seq_len(target_per_chain)]
+}))
+
+mat_final <- mat_keep[, pick, drop = FALSE]
+w_final   <- w_keep[pick]
+chain_cols <- chain_keep[pick]
+
+cli_process_done()
+
+# Build plans object, add reference, relabel
+cli_process_start("Building redist_plans object")
+
+# Expand Honolulu partial plans to statewide; unassigned units go to district 2
+hnl <- map$county == "003"
+stopifnot(nrow(mat_final) == sum(hnl))
+mat_state <- matrix(0L, nrow = nrow(map), ncol = ncol(mat_final))
+mat_state[hnl, ] <- mat_final
+mat_state[mat_state == 0L] <- 2L
+mat_final <- mat_state
+
+stopifnot(all(mat_final %in% c(1L, 2L)))
+storage.mode(mat_final) <- "integer"
+
+colnames(mat_final) <- NULL
 
 plans <- redist_plans(
-  plans       = full_mat_thin,
-  map         = map,
-  algorithm   = "smc",
-  wgt         = wts_thin,
-  diagnostics = attr(plans_honolulu, "diagnostics")
-) %>%
-  add_reference(map$cd_2000, "cd_2000") %>%
-  match_numbers("cd_2000")
+    plans     = mat_final,
+    map       = map,
+    algorithm = "smc",
+    wgt       = w_final
+)
+
+# Add chain labels
+stopifnot(nrow(plans) == 2L*length(chain_cols))
+plans <- plans |>
+    dplyr::mutate(chain = rep(chain_cols, each = 2L), .after = draw)
+
+plans <- plans |>
+    add_reference(ref_plan = map$cd_2000, name = "cd_2000")
+
+# relabel to match the enacted plan
+plans <- match_numbers(plans, "cd_2000")
+
+cli_process_done()
 
 cli_process_start("Saving {.cls redist_plans} object")
 
-# Output the redist_map object. Do not edit this path.
+# Output the redist_plans object. Do not edit this path.
 write_rds(plans, here("data-out/HI_2000/HI_cd_2000_plans.rds"), compress = "xz")
 cli_process_done()
 
 # Compute summary statistics -----
 cli_process_start("Computing summary statistics for {.pkg HI_cd_2000}")
-
 plans <- add_summary_stats(plans, map)
 
 # Output the summary statistics. Do not edit this path.
 save_summary_stats(plans, "data-out/HI_2000/HI_cd_2000_stats.csv")
-
 cli_process_done()
+
+# Validation
+if (interactive()) {
+    validate_analysis(plans, map)
+    summary(plans)
+}
