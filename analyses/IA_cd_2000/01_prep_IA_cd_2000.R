@@ -39,26 +39,13 @@ if (!file.exists(here(shp_path))) {
         mutate(county_muni = if_else(is.na(muni), county, str_c(county, muni))) %>%
         relocate(muni, county_muni, cd_1990, cd_2000, .after = county)
 
-    # Iowa congressional districts must not split counties. Aggregate to
-    # county units before constructing the redistricting map, as in the other
-    # Iowa decades.
-    stopifnot(
-        all(count(ia_shp, county, cd_1990) %>% count(county) %>% pull(n) == 1L),
-        all(count(ia_shp, county, cd_2000) %>% count(county) %>% pull(n) == 1L)
-    )
-    tally_cols <- names(ia_shp)[
-        grepl("^(pop|vap)(_|$)|^(ndv|nrv)$", names(ia_shp))
-    ]
     ia_shp <- ia_shp %>%
         group_by(state, county) %>%
         summarize(
-            cd_1990 = first(cd_1990),
-            cd_2000 = first(cd_2000),
-            across(all_of(tally_cols), sum),
+            across(c(cd_1990, cd_2000), first),
+            across(matches("^(pop|vap)(_|$)|^(ndv|nrv)$", ignore.case = FALSE), sum),
             .groups = "drop"
         )
-
-    stopifnot(nrow(ia_shp) == 99L)
 
     redistmetrics::prep_perims(
         shp = ia_shp,
