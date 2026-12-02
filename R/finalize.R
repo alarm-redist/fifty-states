@@ -41,6 +41,21 @@ finalize_analysis <- function(state, type = "cd", year = 2020, overwrite = TRUE)
             paths <- c(path_map, path_plans, path_stats)
         }
 
+        for (path in paths[grepl("_plans\\.rds$", paths)]) {
+            plans <- readr::read_rds(here(path))
+            draw_counts <- plans |>
+                dplyr::as_tibble() |>
+                dplyr::count(draw)
+
+            if (any(draw_counts$n != attr(plans, "ndists")) ||
+                nrow(draw_counts) != ncol(redist::get_plans_matrix(plans))) {
+                cli::cli_abort(c(
+                    "Draw labels must uniquely identify plans across all chains in {.path {path}}.",
+                    "i" = "Renumber the draws and regenerate summary statistics before uploading."
+                ))
+            }
+        }
+
         # 2010 checks!
         if (year == 2010) {
             cli::cli_progress_bar("Performing automatic checks", total = 6)
