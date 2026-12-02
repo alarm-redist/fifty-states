@@ -45,6 +45,10 @@ if (!file.exists(here(shp_path))) {
             across(c(cd_1990, cd_2000), first),
             across(matches("^(pop|vap)(_|$)|^(ndv|nrv)$", ignore.case = FALSE), sum),
             .groups = "drop"
+        ) %>%
+        mutate(
+            GEOID = paste0("19", stringr::str_pad(county, 3, pad = "0")),
+            .before = everything()
         )
 
     redistmetrics::prep_perims(
