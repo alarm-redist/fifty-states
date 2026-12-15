@@ -18,6 +18,7 @@ We enforce a maximum population deviation of 2.5% for State Senate districts and
 Data for Alaska comes from the ALARM Project's [2020 Redistricting Data Files](https://alarm-redist.github.io/posts/2021-08-10-census-2020/).
 
 ## Pre-processing Notes
+Given that Alaska does not have traditional counties, we use boroughs and the census areas of the unorganized borough as county equivalents.
 To make the adjacency graph contiguous, a few remote island precincts are connected with neighboring islands and the nearest precincts on the mainland.
 
 ## Simulation Notes
